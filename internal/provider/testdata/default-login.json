@@ -1,0 +1,117 @@
+{
+  "name": "default-login",
+  "user_schema": "human-user",
+  "purposes": {
+    "register": "register",
+    "login": "identifier"
+  },
+  "audience": {},
+  "steps": [
+    {
+      "name": "identifier",
+      "fields": [
+        "email"
+      ],
+      "actions": [
+        {
+          "name": "submit",
+          "kind": "submit",
+          "primary": true,
+          "text_key": "identifier.action.continue"
+        },
+        {
+          "name": "register",
+          "kind": "navigate",
+          "text_key": "identifier.action.register.link"
+        }
+      ],
+      "transitions": {
+        "user_not_found": {
+          "target": "register"
+        },
+        "register": {
+          "purpose": "register"
+        },
+        "submit": {
+          "target": "password"
+        }
+      }
+    },
+    {
+      "name": "password",
+      "fields": [
+        "x-auth-methods#password"
+      ],
+      "actions": [
+        {
+          "name": "submit",
+          "kind": "submit",
+          "primary": true,
+          "text_key": "password.action.signin"
+        }
+      ],
+      "transitions": {
+        "submit": {
+          "target": "done"
+        }
+      }
+    },
+    {
+      "name": "register",
+      "fields": [
+        "email"
+      ],
+      "actions": [
+        {
+          "name": "submit",
+          "kind": "submit",
+          "primary": true,
+          "text_key": "register.action.password"
+        },
+        {
+          "name": "sign_in",
+          "kind": "navigate",
+          "text_key": "register.action.sign_in.link"
+        }
+      ],
+      "transitions": {
+        "sign_in": {
+          "purpose": "login"
+        },
+        "submit": {
+          "target": "register-password"
+        },
+        "user_already_exists": {
+          "target": "password"
+        }
+      }
+    },
+    {
+      "name": "register-password",
+      "fields": [
+        "x-auth-methods#password"
+      ],
+      "actions": [
+        {
+          "name": "submit",
+          "kind": "submit",
+          "primary": true,
+          "text_key": "register-password.action.submit"
+        }
+      ],
+      "on_success": "create_user",
+      "transitions": {
+        "user_already_exists": {
+          "target": "password"
+        },
+        "submit": {
+          "target": "done"
+        }
+      }
+    },
+    {
+      "name": "done",
+      "complete": "show"
+    }
+  ]
+}

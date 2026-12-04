@@ -1,30 +1,47 @@
 ---
-page_title: "Provider: ZITADEL"
+page_title: "Provider: Zitadel"
 description: |-
-    Provider to manage resources on ZITADEL
-
+  Manage Zitadel projects, their configuration releases and deployments, and their users, teams and grants.
 ---
 
-# {{ .ProviderShortName | upper }} Provider
+# Zitadel Provider
 
-This provider allows the management of different resources on a ZITADEL instance.
+The Zitadel provider manages [Zitadel](https://zitadel.com) projects through the Zitadel API: the configuration a
+project serves, and the users, teams and grants in it.
 
-Through this provider it is possible to interact with the [ZITADEL API](https://zitadel.com/docs/apis/introduction) to configure different aspects of the instance.
+~> Version 4 of the provider works with the next generation of Zitadel, whose API is in preview and may still
+change. It does not work with Zitadel v4 or earlier: use version 3 of the provider, `~> 3.0`, for those.
 
-Currently does not contain, but could be included in the future if demand exists:
+## How Zitadel configuration works
 
-- instance as resource
-- policies and settings on instance level as resource
-- custom text resources
+A project's configuration is a set of JSON documents: user schemas, login flows, IdP connections, applications,
+operation policies, branding and OAuth settings. The `zitadel` CLI keeps them in a project's `.zitadel/` directory.
 
-Not planned to include as resources, as more administration task as a resource:
+- A [`zitadel_release`](resources/release.md) builds an immutable release from those documents. Building a release
+  changes nothing that runs.
+- A [`zitadel_deployment`](resources/deployment.md) makes a release live on the project's primary origins, or on
+  preview URLs. When it no longer serves what it describes, for example because a deployment made outside Terraform
+  replaced it, the next apply deploys the release again.
+- Documents reference [`zitadel_variable`](resources/variable.md)s, such as an IdP's client secret, as `{{ "${{ NAME }}" }}`.
+  A deployment freezes the values it uses.
 
-- Import and export of organizations
-- (re-)setting of password for human user
-- initializing of OTP setup for human user
-- initializing of passwordless setup for human user
+Users, teams, team memberships, grants, variables and origins are data of the project, not of a release: applying
+them needs no new release. Users, teams, team memberships and grants change as soon as they are applied. A changed
+variable reaches what is served with the next deployment, which freezes the values it uses, and a new primary origin
+serves nothing until the next deployment to primary.
 
-## Configuring the provider
+## Authentication
+
+The provider authenticates with a bearer token:
+
+- a **project secret**, returned when a project is created, which manages that one project; or
+- a **personal access token**, which acts as its owner on every project the owner holds a grant on, and can create
+  projects that the owner's personal team owns.
+
+Without a token, or with a project secret, the provider manages a project it creates with that project's own secret.
+Without a token it can do nothing else.
+
+## Example Usage
 
 {{ tffile "examples/provider/provider.tf" }}
 

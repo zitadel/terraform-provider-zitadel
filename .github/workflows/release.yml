@@ -28,11 +28,30 @@ jobs:
           fetch-depth: 0
           ssh-key: ${{ secrets.DEPLOY_KEY }}
 
+      # go.mod replaces the nextgen Go client (go.zitadel.com/zitadel/v5) with
+      # a checkout of zitadel/nextgen beside this repository, until the client
+      # is published. It is checked out inside the workspace, as actions/checkout
+      # requires, and moved beside it, so that GoReleaser finds the repository
+      # clean. NEXTGEN_READ_TOKEN must be able to read zitadel/nextgen.
+      - name: Checkout Zitadel nextgen
+        uses: 'actions/checkout@v5.0.0'
+        with:
+          repository: zitadel/nextgen
+          path: .nextgen
+          token: ${{ secrets.NEXTGEN_READ_TOKEN }}
+
+      - name: Move Zitadel nextgen beside the repository
+        run: mv .nextgen ../nextgen
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
           go-version-file: 'go.mod'
           cache: true
+
+      # Fail before semantic-release pushes a tag that could not be released.
+      - name: Build
+        run: go build ./...
 
       - name: Import GPG key
         id: import_gpg

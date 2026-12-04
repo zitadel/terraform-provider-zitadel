@@ -14,4 +14,4 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com/zitadel/terraform-provider-zitadel/v2)
+        - prefix(github.com/zitadel/terraform-provider-zitadel/v4)

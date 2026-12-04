@@ -2,6 +2,13 @@ name: Test Provider
 
 on: pull_request
 
+# go.mod replaces the nextgen Go client (go.zitadel.com/zitadel/v5) with a
+# checkout of zitadel/nextgen beside this repository, until the client is
+# published. Both jobs check the two repositories out side by side.
+#
+# zitadel/nextgen is private: NEXTGEN_READ_TOKEN must be a token that can
+# read it.
+
 jobs:
 
   lint:
@@ -11,28 +18,36 @@ jobs:
     permissions:
       contents: read
 
+    defaults:
+      run:
+        working-directory: terraform-provider-zitadel
+
     steps:
 
       - name: Checkout Code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v5
         with:
+          path: terraform-provider-zitadel
           fetch-depth: 0
 
-      - name: Set up Go
-        uses: actions/setup-go@v4
+      - name: Checkout Zitadel nextgen
+        uses: actions/checkout@v5
         with:
-          go-version-file: 'go.mod'
-          cache: false
+          repository: zitadel/nextgen
+          path: nextgen
+          token: ${{ secrets.NEXTGEN_READ_TOKEN }}
 
-      - name: Avoid Typecheck Error On Embedded Fields
-        run: |
-          touch acceptance/keys/instance-level-admin-sa.json
-          touch acceptance/keys/org-level-admin-sa.json
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'terraform-provider-zitadel/go.mod'
+          cache: false
 
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.6.2
+          version: v2.15.0
+          working-directory: terraform-provider-zitadel
           github-token: ${{ github.token }}
           only-new-issues: true
 
@@ -43,54 +58,64 @@ jobs:
     permissions:
       contents: read
 
+    defaults:
+      run:
+        working-directory: terraform-provider-zitadel
+
     steps:
 
-    - name: Checkout Code
-      uses: actions/checkout@v3
-      with:
-        fetch-depth: 0
+      - name: Checkout Code
+        uses: actions/checkout@v5
+        with:
+          path: terraform-provider-zitadel
+          fetch-depth: 0
 
-    - name: Set up Go
-      uses: actions/setup-go@v4
-      with:
-        go-version-file: 'go.mod'
+      - name: Checkout Zitadel nextgen
+        uses: actions/checkout@v5
+        with:
+          repository: zitadel/nextgen
+          path: nextgen
+          token: ${{ secrets.NEXTGEN_READ_TOKEN }}
 
-    - name: Make Machinekey Directory Writable
-      working-directory: acceptance
-      run: "chmod -R 777 keys"
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: 'terraform-provider-zitadel/go.mod'
 
-    - name: Setup ZITADEL
-      working-directory: acceptance
-      run: docker compose run setup
+      - name: Start Zitadel
+        working-directory: nextgen/apps/api
+        run: |
+          go build -o "$RUNNER_TEMP/nextgen/nextgen" .
+          cd "$RUNNER_TEMP/nextgen"
+          ./nextgen --migrate > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8080/livez && exit 0; sleep 1; done
+          cat server.log
+          exit 1
 
-    - name: Set up Terraform
-      uses: hashicorp/setup-terraform@v3
-      with:
-        terraform_wrapper: false
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
 
-    - name: Download Go Modules
-      run: go mod download
+      - name: Check Generated Docs
+        run: |
+          go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs@v0.24.0 generate --provider-name zitadel --rendered-provider-name Zitadel
+          git diff --exit-code -- docs
 
-    - name: Run Acceptance Tests
-      run: TF_ACC=1 TF_ACC_TERRAFORM_PATH=$(which terraform) go test -p 1 -coverprofile=profile.cov ./...
+      - name: Run Tests
+        run: TF_ACC=1 ZITADEL_URL=http://localhost:8080 TF_ACC_TERRAFORM_PATH=$(which terraform) go test -p 1 -coverprofile=profile.cov ./...
 
-    - name: Publish Coverage
-      uses: codecov/codecov-action@v3.1.4
-      with:
-        file: profile.cov
-        name: acceptance-tests
-        flags: acceptance-tests
+      - name: Publish Coverage
+        uses: codecov/codecov-action@v3.1.4
+        with:
+          file: terraform-provider-zitadel/profile.cov
+          name: acceptance-tests
+          flags: acceptance-tests
 
-    - name: Save Docker Compose Logs
-      if: always()
-      working-directory: acceptance
-      run: docker compose logs > .docker-compose.log
-
-    - name: Archive Docker Compose Logs
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: pull-request-tests
-        path: |
-          acceptance/.docker-compose.log
-        retention-days: 30
+      - name: Archive Server Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pull-request-tests
+          path: ${{ runner.temp }}/nextgen/server.log
+          retention-days: 30

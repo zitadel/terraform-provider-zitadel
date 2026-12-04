@@ -2,14 +2,20 @@ terraform {
   required_providers {
     zitadel = {
       source  = "zitadel/zitadel"
-      version = "1.2.0"
+      version = "~> 4.0"
     }
   }
 }
 
+# The url, token and project_id can also be set with ZITADEL_URL,
+# ZITADEL_TOKEN and ZITADEL_PROJECT_ID.
 provider "zitadel" {
-  domain           = "localhost"
-  insecure         = "true"
-  port             = "8080"
-  jwt_profile_file = "local-token"
+  url        = "https://acc.nextgen.zitadel.com"
+  token      = var.zitadel_token # a project secret or a personal access token
+  project_id = "proj_01JX2QE1K0YJKP0JTN428A6DPB"
+}
+
+variable "zitadel_token" {
+  type      = string
+  sensitive = true
 }
