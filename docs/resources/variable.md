@@ -71,7 +71,7 @@ variable "google_client_secret_preview" {
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
 - `project_id` (String) The project the resource belongs to. Defaults to the provider's `project_id`.
-- `value` (String, Sensitive) A plain value, which documents may reference anywhere and the API returns. Exactly one of `value` and `value_wo` is required.
+- `value` (String) A plain value, which documents may reference anywhere and the API returns. Not sensitive, so plans show its changes: put a secret in `value_wo`. Exactly one of `value` and `value_wo` is required.
 - `value_wo` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) A secret value, stored encrypted, which documents may reference only where they ask for a secret, such as an IdP's `client_secret`. Write-only: it is written when the variable is created and whenever `value_wo_version` changes.
 - `value_wo_version` (String) Any value that changes when `value_wo` does, such as a rotation date, so that Terraform writes the secret again.
 

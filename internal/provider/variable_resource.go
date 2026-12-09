@@ -70,9 +70,9 @@ func (r *variableResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			},
 			"value": schema.StringAttribute{
 				MarkdownDescription: "A plain value, which documents may reference anywhere and the API returns. " +
+					"Not sensitive, so plans show its changes: put a secret in `value_wo`. " +
 					"Exactly one of `value` and `value_wo` is required.",
-				Optional:  true,
-				Sensitive: true,
+				Optional: true,
 				Validators: []validator.String{
 					stringvalidator.ExactlyOneOf(path.MatchRoot("value"), path.MatchRoot("value_wo")),
 				},

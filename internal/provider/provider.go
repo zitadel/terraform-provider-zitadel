@@ -3,9 +3,10 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
-	"strings"
+	"sync"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -42,15 +43,52 @@ type providerModel struct {
 
 // providerData is what Configure hands to every resource and data source.
 type providerData struct {
-	client *api.Client
-	// tokenIsPersonal says whether the provider's token belongs to a person:
-	// a personal access token, or an access token issued for one. Otherwise
-	// the token is a project secret, or there is none, and a project created
-	// by Terraform is managed with its own secret.
-	tokenIsPersonal bool
+	client   *api.Client
+	hasToken bool
 	// projectID is the provider's project_id, or empty. A resource whose own
 	// project_id is not set works on this project.
 	projectID string
+
+	// personal caches the answer of tokenIsPersonal once the API gave one.
+	personalMu    sync.Mutex
+	personal      bool
+	personalKnown bool
+}
+
+// tokenIsPersonal reports whether the provider's token belongs to a person:
+// a personal access token, or an access token issued for one. Otherwise the
+// token is a project secret, or there is none, and a project created by
+// Terraform is managed with its own secret.
+//
+// The API is asked, once, the first time a project needs it: getMyUser
+// answers a person's token with the person, or with 403 when the token lacks
+// user.read, and a project secret with 401, as a request with no credential.
+// A personal access token that expired or was revoked is answered 401 too, so
+// it is taken for a secret: the projects Terraform created are still managed
+// with their own secrets, and every other request fails with its 401.
+func (d *providerData) tokenIsPersonal(ctx context.Context) (bool, error) {
+	if !d.hasToken {
+		return false, nil
+	}
+	d.personalMu.Lock()
+	defer d.personalMu.Unlock()
+	if d.personalKnown {
+		return d.personal, nil
+	}
+	res, err := d.client.GetMyUser(ctx, api.GetMyUserParams{})
+	if err != nil {
+		return false, fmt.Errorf("cannot tell whether the provider's token belongs to a person: %w", err)
+	}
+	switch res.(type) {
+	case *api.User, *api.GetMyUserForbidden:
+		d.personal = true
+	case *api.GetMyUserUnauthorized:
+		d.personal = false
+	default:
+		return false, fmt.Errorf("cannot tell whether the provider's token belongs to a person: %w", responseError(res))
+	}
+	d.personalKnown = true
+	return d.personal, nil
 }
 
 func (p *zitadelProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
@@ -120,12 +158,9 @@ func (p *zitadelProvider) Configure(ctx context.Context, req provider.ConfigureR
 	}
 
 	data := &providerData{
-		client: client,
-		// A personal access token starts with zpat_, and an access token is a
-		// signed JWT, of three parts, where a project secret is an encrypted
-		// one, of five.
-		tokenIsPersonal: strings.HasPrefix(token, "zpat_") || strings.Count(token, ".") == 2,
-		projectID:       projectID,
+		client:    client,
+		hasToken:  token != "",
+		projectID: projectID,
 	}
 	resp.ResourceData = data
 	resp.DataSourceData = data

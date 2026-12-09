@@ -64,8 +64,9 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"variables.\n\n" +
 			"Created with a personal access token, the project is owned from the start by the token owner's " +
 			"personal team. Created without a token, or with a project secret, it has no owning team until " +
-			"someone claims it. Unless the provider's token is a personal access token, the provider manages a " +
-			"project it created with the project's own `project_secret`, which stays valid after a claim.\n\n" +
+			"someone claims it. Unless the provider's token belongs to a person, the provider manages a " +
+			"project it created with the project's own `project_secret`, which stays valid after a claim. " +
+			"The provider asks the API whose the token is, with `GET /users/me`.\n\n" +
 			"The API cannot delete a project: destroying this resource only removes it from the Terraform state.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
@@ -188,11 +189,15 @@ func (r *projectResource) Configure(_ context.Context, req resource.ConfigureReq
 // provider's token when it belongs to a person, so that the person is who
 // acts, or else the project's own secret when Terraform created the project.
 // The secret of another project cannot reach this one.
-func (r *projectResource) authenticated(ctx context.Context, state *projectResourceModel) context.Context {
-	if r.data.tokenIsPersonal || state.ProjectSecret.ValueString() == "" {
-		return ctx
+func (r *projectResource) authenticated(ctx context.Context, state *projectResourceModel) (context.Context, error) {
+	personal, err := r.data.tokenIsPersonal(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return withToken(ctx, state.ProjectSecret.ValueString())
+	if personal || state.ProjectSecret.ValueString() == "" {
+		return ctx, nil
+	}
+	return withToken(ctx, state.ProjectSecret.ValueString()), nil
 }
 
 func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -202,6 +207,12 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 		return
 	}
 
+	// Find out whose the token is before creating anything: the project is
+	// set up after it is created, with the credential this decides.
+	if _, err := r.data.tokenIsPersonal(ctx); err != nil {
+		resp.Diagnostics.AddError("Cannot create the project", err.Error())
+		return
+	}
 	created, err := successResponse[*api.CreateProjectResponse](r.data.client.CreateProject(ctx, &api.CreateProjectRequest{
 		Name:         plan.Name.ValueString(),
 		Origins:      []api.ProjectOrigin{},
@@ -235,7 +246,12 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	if plan.PasswordHash != nil {
 		patch.PasswordHash = api.NewOptNilPasswordHashPolicy(plan.PasswordHash.toAPI())
 	}
-	project, err := successResponse[*api.ProjectDetailResponse](r.data.client.UpdateProject(r.authenticated(ctx, &plan),
+	authCtx, err := r.authenticated(ctx, &plan)
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot set up the created project", err.Error())
+		return
+	}
+	project, err := successResponse[*api.ProjectDetailResponse](r.data.client.UpdateProject(authCtx,
 		patch, api.UpdateProjectParams{ProjectID: api.ProjectID(created.ID)}))
 	if err != nil {
 		// Terraform marks the project tainted, and replacing it would leave
@@ -260,7 +276,12 @@ func (r *projectResource) Read(ctx context.Context, req resource.ReadRequest, re
 
 	// A project cannot be deleted, so not finding it means the credential
 	// cannot see it: that is an error, not a reason to forget the project.
-	project, err := successResponse[*api.ProjectDetailResponse](r.data.client.GetProject(r.authenticated(ctx, &state),
+	authCtx, err := r.authenticated(ctx, &state)
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot read the project", err.Error())
+		return
+	}
+	project, err := successResponse[*api.ProjectDetailResponse](r.data.client.GetProject(authCtx,
 		api.GetProjectParams{ProjectID: api.ProjectID(state.ID.ValueString())}))
 	if err != nil {
 		resp.Diagnostics.AddError("Cannot read the project", err.Error())
@@ -284,7 +305,12 @@ func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest
 	} else if state.PasswordHash != nil {
 		patch.PasswordHash.SetToNull()
 	}
-	project, err := successResponse[*api.ProjectDetailResponse](r.data.client.UpdateProject(r.authenticated(ctx, &state),
+	authCtx, err := r.authenticated(ctx, &state)
+	if err != nil {
+		resp.Diagnostics.AddError("Cannot update the project", err.Error())
+		return
+	}
+	project, err := successResponse[*api.ProjectDetailResponse](r.data.client.UpdateProject(authCtx,
 		patch, api.UpdateProjectParams{ProjectID: api.ProjectID(state.ID.ValueString())}))
 	if err != nil {
 		resp.Diagnostics.AddError("Cannot update the project", err.Error())

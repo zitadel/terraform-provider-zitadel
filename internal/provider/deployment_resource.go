@@ -2,7 +2,9 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -131,6 +133,10 @@ func (r *deploymentResource) Configure(_ context.Context, req resource.Configure
 // when the project has a primary origin it does not name. A preview
 // deployment does not when another deployment serves one of its URLs; one
 // that expired or was removed is left so, or it would never expire.
+//
+// Deploying again undoes the deployment that replaced this one, which may be
+// a rollback made in the console or with the CLI during an incident, so the
+// plan warns and names it.
 func (r *deploymentResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
 	r.data.planDefaultProjectID(ctx, req, resp)
 	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() || resp.Diagnostics.HasError() {
@@ -149,8 +155,10 @@ func (r *deploymentResource) ModifyPlan(ctx context.Context, req resource.Modify
 	}
 
 	replaced := false
-	if state.Kind.ValueString() == string(api.DeploymentKindPrimary) {
-		replaced = state.Status.ValueString() != string(api.DeploymentStatusLive)
+	// The deployments that serve, now, what this one served.
+	var replacements []*api.Deployment
+	primary := state.Kind.ValueString() == string(api.DeploymentKindPrimary)
+	if primary {
 		project, err := successResponse[*api.ProjectDetailResponse](r.data.client.GetProject(ctx,
 			api.GetProjectParams{ProjectID: api.ProjectID(projectID)}))
 		if err != nil {
@@ -162,17 +170,52 @@ func (r *deploymentResource) ModifyPlan(ctx context.Context, req resource.Modify
 				replaced = true
 			}
 		}
-	} else {
-		for _, url := range targets {
-			serving, err := r.servingDeploymentID(ctx, projectID, url)
+	}
+	if !primary || state.Status.ValueString() != string(api.DeploymentStatusLive) {
+		for _, target := range targets {
+			serving, err := r.servingDeployment(ctx, projectID, target)
 			if err != nil {
-				resp.Diagnostics.AddError("Cannot read what "+url+" serves", err.Error())
+				resp.Diagnostics.AddError("Cannot read what "+target+" serves", err.Error())
 				return
 			}
-			if serving != "" && serving != state.ID.ValueString() {
-				replaced = true
+			if serving == nil || string(serving.ID) == state.ID.ValueString() {
+				continue
+			}
+			replaced = true
+			if !slices.ContainsFunc(replacements, func(d *api.Deployment) bool { return d.ID == serving.ID }) {
+				replacements = append(replacements, serving)
 			}
 		}
+		// A primary deployment that is no longer live was replaced, even when
+		// what replaced it serves none of its origins any more.
+		if primary {
+			replaced = true
+		}
+	}
+	var planned types.String
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("release_id"), &planned)...)
+	deploying := "the release this resource names"
+	if !planned.IsUnknown() {
+		deploying = "release " + planned.ValueString()
+	}
+	for _, d := range replacements {
+		if !planned.IsUnknown() && planned.ValueString() == string(d.ReleaseID) {
+			continue
+		}
+		how := "deployed"
+		if d.Metadata.Reason == api.DeploymentReasonRollback {
+			how = "a rollback"
+		}
+		if by, ok := d.Metadata.DeployedBy.Get(); ok {
+			how += " by " + by
+		}
+		resp.Diagnostics.AddAttributeWarning(path.Root("release_id"), "This plan undoes deployment "+string(d.ID),
+			fmt.Sprintf("Deployment %s of release %s, %s at %s, replaced deployment %s. Applying this plan "+
+				"deploys %s over it.\n\n"+
+				"If that deployment is meant to stay, such as a rollback during an incident, do not apply this "+
+				"plan: set release_id to %s first, or remove this resource from the configuration.",
+				d.ID, d.ReleaseID, how, d.DeployedAt.Format(time.RFC3339), state.ID.ValueString(), deploying,
+				d.ReleaseID))
 	}
 	if !replaced {
 		return
@@ -291,12 +334,12 @@ func (r *deploymentResource) Delete(ctx context.Context, req resource.DeleteRequ
 	var urls []string
 	resp.Diagnostics.Append(state.Targets.ElementsAs(ctx, &urls, false)...)
 	for _, url := range urls {
-		serving, err := r.servingDeploymentID(ctx, state.ProjectID.ValueString(), url)
+		serving, err := r.servingDeployment(ctx, state.ProjectID.ValueString(), url)
 		if err != nil {
 			resp.Diagnostics.AddError("Cannot read what "+url+" serves", err.Error())
 			continue
 		}
-		if serving != state.ID.ValueString() {
+		if serving == nil || string(serving.ID) != state.ID.ValueString() {
 			continue
 		}
 		_, err = successResponse[*api.RemoveProjectPreviewNoContent](r.data.client.RemoveProjectPreview(ctx,
@@ -308,18 +351,18 @@ func (r *deploymentResource) Delete(ctx context.Context, req resource.DeleteRequ
 	}
 }
 
-// servingDeploymentID returns the ID of the deployment the origin serves
-// now, or "" when it serves none, as a preview URL whose preview expired.
-func (r *deploymentResource) servingDeploymentID(ctx context.Context, projectID, origin string) (string, error) {
+// servingDeployment returns the deployment the origin serves now, or nil
+// when it serves none, as a preview URL whose preview expired.
+func (r *deploymentResource) servingDeployment(ctx context.Context, projectID, origin string) (*api.Deployment, error) {
 	live, err := successResponse[*api.ListDeploymentsResponse](r.data.client.ListDeployments(ctx, api.ListDeploymentsParams{
 		ProjectID: api.ProjectID(projectID),
 		Origin:    api.NewOptOrigin(api.Origin(origin)),
 		Live:      api.NewOptBool(true),
 	}))
 	if err != nil || len(live.Deployments) == 0 {
-		return "", err
+		return nil, err
 	}
-	return string(live.Deployments[0].ID), nil
+	return &live.Deployments[0], nil
 }
 
 // ImportState takes `<project_id>:<deployment_id>`.

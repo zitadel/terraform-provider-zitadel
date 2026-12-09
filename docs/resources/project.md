@@ -4,7 +4,7 @@ page_title: "zitadel_project Resource - Zitadel"
 subcategory: ""
 description: |-
   A project: the boundary that holds a product's users, sessions, configuration and variables.
-  Created with a personal access token, the project is owned from the start by the token owner's personal team. Created without a token, or with a project secret, it has no owning team until someone claims it. Unless the provider's token is a personal access token, the provider manages a project it created with the project's own project_secret, which stays valid after a claim.
+  Created with a personal access token, the project is owned from the start by the token owner's personal team. Created without a token, or with a project secret, it has no owning team until someone claims it. Unless the provider's token belongs to a person, the provider manages a project it created with the project's own project_secret, which stays valid after a claim. The provider asks the API whose the token is, with GET /users/me.
   The API cannot delete a project: destroying this resource only removes it from the Terraform state.
 ---
 
@@ -12,7 +12,7 @@ description: |-
 
 A project: the boundary that holds a product's users, sessions, configuration and variables.
 
-Created with a personal access token, the project is owned from the start by the token owner's personal team. Created without a token, or with a project secret, it has no owning team until someone claims it. Unless the provider's token is a personal access token, the provider manages a project it created with the project's own `project_secret`, which stays valid after a claim.
+Created with a personal access token, the project is owned from the start by the token owner's personal team. Created without a token, or with a project secret, it has no owning team until someone claims it. Unless the provider's token belongs to a person, the provider manages a project it created with the project's own `project_secret`, which stays valid after a claim. The provider asks the API whose the token is, with `GET /users/me`.
 
 The API cannot delete a project: destroying this resource only removes it from the Terraform state.
 

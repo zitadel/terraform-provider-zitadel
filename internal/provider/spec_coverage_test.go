@@ -49,7 +49,10 @@ var apiCoverage = map[string]operationCoverage{
 			"password_hash.params.cost", "password_hash.params.rounds", "password_hash.params.hash",
 		},
 	},
-	"getProject":          {},
+	"getProject": {},
+	"getMyUser": {
+		skips: map[string]string{"?project_id": "the provider asks whose its token is, not about a session"},
+	},
 	"addProjectOrigin":    {sends: []string{"pattern", "kind"}},
 	"removeProjectOrigin": {sends: []string{"pattern"}},
 	"setVariables":        {sends: []string{"?project_id", "?kind"}},
