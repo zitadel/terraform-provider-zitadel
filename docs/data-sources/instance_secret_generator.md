@@ -22,7 +22,7 @@ data "zitadel_instance_secret_generator" "password_reset" {
 
 ### Required
 
-- `generator_type` (String) Type of the secret generator, supported values: app_secret, init_code, otp_email, otp_sms, password_reset_code, passwordless_init_code, verify_email_code, verify_phone_code
+- `generator_type` (String) Type of the secret generator, supported values: app_secret, init_code, invite_code, otp_email, otp_sms, password_reset_code, passwordless_init_code, verify_email_code, verify_phone_code
 
 ### Read-Only
 

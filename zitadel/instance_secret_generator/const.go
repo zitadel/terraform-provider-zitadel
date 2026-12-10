@@ -17,6 +17,7 @@ const (
 var generatorTypeMap = map[string]settings.SecretGeneratorType{
 	"app_secret":             settings.SecretGeneratorType_SECRET_GENERATOR_TYPE_APP_SECRET,
 	"init_code":              settings.SecretGeneratorType_SECRET_GENERATOR_TYPE_INIT_CODE,
+	"invite_code":            settings.SecretGeneratorType_SECRET_GENERATOR_TYPE_INVITE_CODE,
 	"otp_email":              settings.SecretGeneratorType_SECRET_GENERATOR_TYPE_OTP_EMAIL,
 	"otp_sms":                settings.SecretGeneratorType_SECRET_GENERATOR_TYPE_OTP_SMS,
 	"password_reset_code":    settings.SecretGeneratorType_SECRET_GENERATOR_TYPE_PASSWORD_RESET_CODE,
