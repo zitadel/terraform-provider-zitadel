@@ -81,6 +81,26 @@ func ImportWithIDAndOptionalOrgAndSecret(idVar, secretKey string) *schema.Resour
 	return ImportWithIDAndOptionalOrg(idVar, importAttribute{key: secretKey, value: ConvertNonEmpty, optional: true})
 }
 
+// ImportWithIDAttribute wraps importer so that the imported ID is also recorded at idVar.
+// importWithAttributes passes the first import part to SetID only, which is correct for the
+// resources whose ID is not an attribute. Resources that expose their ID as an optional and
+// ForceNew attribute need the value in the state as well, otherwise the next plan compares the
+// configured ID against an empty attribute and replaces the resource.
+func ImportWithIDAttribute(idVar string, importer *schema.ResourceImporter) *schema.ResourceImporter {
+	return &schema.ResourceImporter{
+		StateContext: func(ctx context.Context, data *schema.ResourceData, i interface{}) ([]*schema.ResourceData, error) {
+			imported, err := importer.StateContext(ctx, data, i)
+			if err != nil {
+				return nil, err
+			}
+			if err := data.Set(idVar, data.Id()); err != nil {
+				return nil, fmt.Errorf("failed to set %s=%v: %w", idVar, data.Id(), err)
+			}
+			return imported, nil
+		},
+	}
+}
+
 // ImportWithEmptyID returns a ResourceImporter that does not use the first import string position value
 // for the states SetID call. It uses a dummy value, instead.
 func ImportWithEmptyID(attributes ...importAttribute) *schema.ResourceImporter {

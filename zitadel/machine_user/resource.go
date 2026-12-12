@@ -106,11 +106,11 @@ func GetResource() *schema.Resource {
 			}
 			return d.SetNewComputed(clientSecretVar)
 		},
-		Importer: helper.ImportWithIDAndOptionalOrg(
+		Importer: helper.ImportWithIDAttribute(UserIDVar, helper.ImportWithIDAndOptionalOrg(
 			UserIDVar,
 			helper.NewImportAttribute(WithSecretVar, helper.ConvertBool, false),
 			helper.NewImportAttribute(clientIDVar, helper.ConvertNonEmpty, true),
 			helper.NewImportAttribute(clientSecretVar, helper.ConvertNonEmpty, true),
-		),
+		)),
 	}
 }
