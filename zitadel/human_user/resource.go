@@ -226,6 +226,6 @@ func GetResource() *schema.Resource {
 				return diff.SetNew(preferredLanguageVar, defaultPreferredLanguage)
 			}),
 		),
-		Importer: helper.ImportWithIDAndOptionalOrgAndSecret(UserIDVar, InitialPasswordVar),
+		Importer: helper.ImportWithIDAttribute(UserIDVar, helper.ImportWithIDAndOptionalOrgAndSecret(UserIDVar, InitialPasswordVar)),
 	}
 }
